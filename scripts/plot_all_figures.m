@@ -1,11 +1,16 @@
-function plot_all_figures()
+function plot_all_figures(fig_dir)
 %PLOT_ALL_FIGURES Export all 5 publication-ready vector PDF + 300-dpi PNG figures.
-%   Reads JSON outputs from matlab_code/results/ and writes to ../figures/.
-%   Strictly enforces concise legends and zero curve/legend occlusion.
+%   Reads JSON outputs from results/ and writes to fig_dir (default: figures/).
+%   Example:
+%     plot_all_figures               % writes to <repo>/figures/
+%     plot_all_figures('../figures') % writes to manuscript figures/ folder
 
-here = fileparts(mfilename('fullpath'));
-res_dir = fullfile(here, 'results');
-fig_dir = fullfile(here, '..', 'figures');
+scripts_dir = fileparts(mfilename('fullpath'));
+root = fileparts(scripts_dir);
+res_dir = fullfile(root, 'results');
+if nargin < 1 || isempty(fig_dir)
+    fig_dir = fullfile(root, 'figures');
+end
 if ~exist(fig_dir, 'dir')
     mkdir(fig_dir);
 end

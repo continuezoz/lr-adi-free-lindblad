@@ -9,9 +9,11 @@ if nargin < 1 || isempty(selected)
 end
 run_all = any(strcmp(selected, 'all'));
 
-here = fileparts(mfilename('fullpath'));
-addpath(here);
-res_dir = fullfile(here, 'results');
+scripts_dir = fileparts(mfilename('fullpath'));
+root = fileparts(scripts_dir);
+addpath(root);
+setup_paths();
+res_dir = fullfile(root, 'results');
 if ~exist(res_dir, 'dir')
     mkdir(res_dir);
 end
