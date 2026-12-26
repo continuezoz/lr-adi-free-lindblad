@@ -74,8 +74,8 @@ trap_e = cellfun(@(r) r.baselines.LREE_Trap.err1, rows_b);
 mid_e  = cellfun(@(r) r.baselines.LREE_Mid.err1, rows_b);
 gl2_e  = cellfun(@(r) r.baselines.LREE_GL2.err1, rows_b);
 
-h1 = loglog(ax1, free_t, free_e, ':s', 'Color', col_free, 'LineWidth', 1.6, 'MarkerSize', 5.5, 'DisplayName', 'FREE'); hold(ax1, 'on');
-h2 = loglog(ax1, taus_b, adi_e,  '-o', 'Color', col_adi,  'LineWidth', 1.9, 'MarkerSize', 5.8, 'DisplayName', 'LR-ADI-FREE');
+h1 = loglog(ax1, free_t, free_e, ':s', 'Color', col_free, 'MarkerFaceColor', 'w', 'LineWidth', 1.5, 'MarkerSize', 7.0, 'DisplayName', 'FREE'); hold(ax1, 'on');
+h2 = loglog(ax1, taus_b, adi_e,  '-o', 'Color', col_adi,  'MarkerFaceColor', col_adi, 'LineWidth', 1.8, 'MarkerSize', 4.8, 'DisplayName', 'LR-ADI-FREE');
 h3 = loglog(ax1, taus_b, lree_e, '--^', 'Color', col_lree, 'LineWidth', 1.4, 'MarkerSize', 5.5, 'DisplayName', 'LREE');
 h4 = loglog(ax1, taus_b, trap_e, '-.v', 'Color', col_trap, 'LineWidth', 1.4, 'MarkerSize', 5.5, 'DisplayName', 'LREE-Trap');
 h5 = loglog(ax1, taus_b, mid_e,  '--d', 'Color', col_mid,  'LineWidth', 1.4, 'MarkerSize', 5.0, 'DisplayName', 'LREE-Mid');
@@ -106,7 +106,7 @@ loglog(ax2, taus_a, trap_d, '-.v', 'Color', col_trap, 'LineWidth', 1.4, 'MarkerS
 loglog(ax2, taus_a, mid_d,  '--d', 'Color', col_mid,  'LineWidth', 1.4, 'MarkerSize', 5.0);
 loglog(ax2, taus_a, gl2_d,  '-.p', 'Color', col_gl2,  'LineWidth', 1.4, 'MarkerSize', 6.0);
 xlabel(ax2, 'Step size $\tau$', 'Interpreter', 'latex');
-ylabel(ax2, 'Max pre-norm. trace drift $|\mathrm{Tr}(\varphi)-1|$', 'Interpreter', 'latex');
+ylabel(ax2, 'Max pre-norm. trace drift $|s_n - 1|$', 'Interpreter', 'latex');
 title(ax2, '(b) Thermal bosonic cavity ($m=64$)', 'Interpreter', 'latex');
 ylim(ax2, [1e-6, 20]);
 xlim(ax2, [0.01, 0.5]);
@@ -241,8 +241,8 @@ ax1 = nexttile(tl, 1);
 rows_s = d4.regimes.stiff_strong.rows;
 if ~iscell(rows_s), rows_s = num2cell(rows_s); end
 taus_s = cellfun(@(r) r.tau, rows_s);
-h1 = plot(ax1, taus_s, cellfun(@(r) r.FREE.err1, rows_s), ':s', 'Color', col_free, 'LineWidth', 1.6, 'MarkerSize', 5.5); hold(ax1, 'on');
-h2 = plot(ax1, taus_s, cellfun(@(r) r.LR_ADI_FREE.err1, rows_s), '-o', 'Color', col_adi, 'LineWidth', 1.9, 'MarkerSize', 5.8);
+h1 = plot(ax1, taus_s, cellfun(@(r) r.FREE.err1, rows_s), ':s', 'Color', col_free, 'MarkerFaceColor', 'w', 'LineWidth', 1.5, 'MarkerSize', 7.0); hold(ax1, 'on');
+h2 = plot(ax1, taus_s, cellfun(@(r) r.LR_ADI_FREE.err1, rows_s), '-o', 'Color', col_adi, 'MarkerFaceColor', col_adi, 'LineWidth', 1.8, 'MarkerSize', 4.8);
 h3 = plot(ax1, taus_s, cellfun(@(r) r.baselines.LREE.err1, rows_s), '--^', 'Color', col_lree, 'LineWidth', 1.4, 'MarkerSize', 5.5);
 h4 = plot(ax1, taus_s, cellfun(@(r) r.baselines.LREE_Trap.err1, rows_s), '-.v', 'Color', col_trap, 'LineWidth', 1.4, 'MarkerSize', 5.5);
 h5 = plot(ax1, taus_s, cellfun(@(r) r.baselines.LREE_Mid.err1, rows_s), '--d', 'Color', col_mid, 'LineWidth', 1.4, 'MarkerSize', 5.0);
@@ -292,8 +292,8 @@ ts = cellfun(@(r) r.tau, r128);
 fm = cellfun(@(r) ~isempty(r.FREE), r128);
 am = cellfun(@(r) ~isempty(r.LR_ADI_FREE), r128);
 
-h1 = loglog(ax1, ts(fm), cellfun(@(r) r.FREE.err1, r128(fm)), ':s', 'Color', col_free, 'LineWidth', 1.6, 'MarkerSize', 5.5); hold(ax1, 'on');
-h2 = loglog(ax1, ts(am), cellfun(@(r) r.LR_ADI_FREE.err1, r128(am)), '-o', 'Color', col_adi, 'LineWidth', 1.9, 'MarkerSize', 5.8);
+h1 = loglog(ax1, ts(fm), cellfun(@(r) r.FREE.err1, r128(fm)), ':s', 'Color', col_free, 'MarkerFaceColor', 'w', 'LineWidth', 1.5, 'MarkerSize', 7.0); hold(ax1, 'on');
+h2 = loglog(ax1, ts(am), cellfun(@(r) r.LR_ADI_FREE.err1, r128(am)), '-o', 'Color', col_adi, 'MarkerFaceColor', col_adi, 'LineWidth', 1.8, 'MarkerSize', 4.8);
 h3 = loglog(ax1, ts, cellfun(@(r) r.baselines.LREE.err1, r128), '--^', 'Color', col_lree, 'LineWidth', 1.4, 'MarkerSize', 5.5);
 h4 = loglog(ax1, ts, cellfun(@(r) r.baselines.LREE_Trap.err1, r128), '-.v', 'Color', col_trap, 'LineWidth', 1.4, 'MarkerSize', 5.5);
 h5 = loglog(ax1, ts, cellfun(@(r) r.baselines.LREE_Mid.err1, r128), '--d', 'Color', col_mid, 'LineWidth', 1.4, 'MarkerSize', 5.0);

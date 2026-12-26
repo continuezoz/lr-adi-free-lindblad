@@ -16,7 +16,8 @@ if t == 0 || n0 == 0
     return;
 end
 
-% Exact Table 3.1 theta_m values for double precision (u = 2^-53)
+% Conservative double-precision theta_m bounds (u = 2^-53, adapted from
+% Al-Mohy & Higham 2011; using exact 1-norm scaling)
 m_vals = 5:5:55;
 theta = [ ...
     2.40804556225967e-03, ... % m=5

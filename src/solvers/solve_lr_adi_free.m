@@ -11,6 +11,7 @@ addParameter(p, 'res_norm', 'trace');
 addParameter(p, 'adaptive_refine', true);
 addParameter(p, 'abort_on_em_exceed', true);
 addParameter(p, 'c12', []);
+addParameter(p, 'tol_exp', 2^-53);
 addParameter(p, 'obs_ops', []);
 addParameter(p, 'record_every', 1);
 addParameter(p, 'record_diagnostics', false);
@@ -26,7 +27,7 @@ else
     c12 = opt.c12;
 end
 c12_safe = max(c12, 1e-15);
-tol_exp = 2^-53;
+tol_exp = opt.tol_exp;
 
 max_rank = size(Z, 2);
 max_rW = 0;
@@ -96,9 +97,12 @@ for n = 1:N
     X_list = {};
     alpha_list = [];
     k_cur = 0;
+    k_prev = -1;
+    eps_W_prev = inf;
+    ref_guard = 0;
 
     while true
-        [B_cur, X_list, alpha_list, k_cur, conv, ~, rel_res] = adi_ldlh_continue( ...
+        [B_cur, X_list, alpha_list, k_cur, conv, beta, rel_res] = adi_ldlh_continue( ...
             B_cur, J_diag, shifts, lus, eta_loc, beta0, X_list, alpha_list, k_cur, opt.j_max, opt.res_norm);
 
         rbar = numel(X_list) * (2 * rn);
@@ -158,13 +162,25 @@ for n = 1:N
             break;
         end
 
-        if opt.adaptive_refine && k_cur < opt.j_max
-            n_refinements = n_refinements + 1;
-            eta_loc = 0.1 * eta_loc;
-            if opt.precompress_W && isempty(opt.eps_W_override)
-                eps_W_loc = min(eps_W_loc, 0.1 * eps_cmp / c12_safe);
+        if opt.adaptive_refine && ref_guard < 30
+            if ref_guard > 0 && k_cur == k_prev && eps_W_loc == eps_W_prev
+                break;
             end
-            continue;
+            can_adi = (k_cur < opt.j_max) && (beta > 0.0);
+            can_pre = opt.precompress_W && isempty(opt.eps_W_override) && (eps_W_loc > 1e-16) && (r_w < rbar);
+            if can_adi || can_pre
+                k_prev = k_cur;
+                eps_W_prev = eps_W_loc;
+                ref_guard = ref_guard + 1;
+                n_refinements = n_refinements + 1;
+                if can_adi
+                    eta_loc = 0.1 * min(eta_loc, rel_res);
+                end
+                if opt.precompress_W && isempty(opt.eps_W_override)
+                    eps_W_loc = 0.1 * eps_W_loc;
+                end
+                continue;
+            end
         end
 
         break;

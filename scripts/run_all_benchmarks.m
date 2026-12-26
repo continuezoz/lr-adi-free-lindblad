@@ -43,6 +43,7 @@ meta.matlab_version = version;
 meta.os = computer;
 meta.num_threads = maxNumCompThreads;
 meta.timestamp = char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss'));
+meta.timing_protocol = '1 warmup + median of 5 (3 for >2s runs)';
 meta.expmv_cavity_rel_err = err_cav;
 meta.expmv_ising_rel_err = err_is;
 save_json(fullfile(res_dir, 'metadata.json'), meta);
@@ -79,6 +80,33 @@ fclose(fid);
 fprintf('  -> saved %s\n', path);
 end
 
+function res = run_timed_solver(fn, n_reps)
+% Warm up once (unrecorded), then run n_reps times and return median online time.
+if nargin < 2 || isempty(n_reps)
+    n_reps = 5;
+end
+fn(); %#ok<VUNUS>
+times = zeros(n_reps, 1);
+for ri = 1:n_reps
+    r = fn();
+    times(ri) = r.time_online;
+end
+res = r;
+res.time_online = median(times);
+end
+
+function [shifts, lus, t_off, fillin, avg_nnz] = timed_offline(A, num_shifts, use_eig, n_reps)
+if nargin < 4 || isempty(n_reps)
+    n_reps = 5;
+end
+compute_adi_shifts_and_lus(A, num_shifts, use_eig);
+t_offs = zeros(n_reps, 1);
+for ri = 1:n_reps
+    [shifts, lus, t_offs(ri), fillin, avg_nnz] = compute_adi_shifts_and_lus(A, num_shifts, use_eig);
+end
+t_off = median(t_offs);
+end
+
 function out = check_identities_on_model(label, A, Ls, gammas, Z0, tau, eta_adi, theta_W, eps_cmp)
 [shifts, lus, ~, ~, ~] = compute_adi_shifts_and_lus(A, 12, true);
 rn = size(Z0, 2);
@@ -113,7 +141,7 @@ thm45_raw_err = abs(trace(phi1_raw) - 1.0 + trace(R_adi));
 
 % Pre-compress with eps_W > 0
 c12 = estimate_c12(Ls, gammas);
-eps_W = theta_W * eps_cmp / max(c12, 1.0);
+eps_W = theta_W * eps_cmp / max(c12, 1e-15);
 [Yt, xit, theta_disc] = precompress_hermitian(Y, xi_diag, eps_W);
 W_tilde = (Yt .* xit.') * Yt';
 dW = W_adi - W_tilde;
@@ -291,7 +319,7 @@ Ad = full(A);
 nA = norm(Ad, 2);
 omA = 0.5 * max(real(eig(0.5 * ((Ad + Ad') + (Ad + Ad')'))));
 c12 = estimate_c12(Ls, gammas);
-[shifts, lus, t_off, fillin, avg_nnz] = compute_adi_shifts_and_lus(A, 16, true);
+[shifts, lus, t_off, fillin, avg_nnz] = timed_offline(A, 16, true, 5);
 fprintf('  m=%d, ||A||_2=%.2f, omega=%.4f, C12=%.2f, fillin=%.2fx, t_off=%.2fms\n', m, nA, omA, c12, fillin, t_off * 1e3);
 
 ref_gl2 = solve_lree_variant('LREE-GL2', A, Ls, gammas, Z0, T, 0.001, 1e-9);
@@ -306,15 +334,16 @@ bnames = {'LREE', 'LREE-Trap', 'LREE-Mid', 'LREE-GL2'};
 bkeys  = {'LREE', 'LREE_Trap', 'LREE_Mid', 'LREE_GL2'};
 for ti = 1:numel(taus)
     tau = taus(ti);
-    rf = solve_free(A, Ls, gammas, Z0, T, tau);
+    rf = run_timed_solver(@() solve_free(A, Ls, gammas, Z0, T, tau), 5);
     ef = schatten1_norm(rf.rho - rho_ref);
-    ra = solve_lr_adi_free(A, Ls, gammas, Z0, T, tau, eps_cmp, 1e-3, shifts, lus, ...
-        'offline_time', t_off, 'c12', c12, 'j_max', 60);
+    ra = run_timed_solver(@() solve_lr_adi_free(A, Ls, gammas, Z0, T, tau, eps_cmp, 1e-3, shifts, lus, ...
+        'offline_time', t_off, 'c12', c12, 'j_max', 60), 5);
     ea = schatten1_norm(ra.Z * ra.Z' - rho_ref);
     ea_free = schatten1_norm(ra.Z * ra.Z' - rf.rho);
     bl = struct();
     for bi = 1:4
-        rb = solve_lree_variant(bnames{bi}, A, Ls, gammas, Z0, T, tau, eps_cmp);
+        bn = bnames{bi};
+        rb = run_timed_solver(@() solve_lree_variant(bn, A, Ls, gammas, Z0, T, tau, eps_cmp), 5);
         bl.(bkeys{bi}) = struct('err1', schatten1_norm(rb.Z * rb.Z' - rho_ref), ...
             'max_tr_drift', rb.max_tr_drift, 'max_rank', rb.max_rank, 'time_online', rb.time_online);
     end
@@ -348,14 +377,14 @@ Ad = full(A);
 nA = norm(Ad, 2);
 omA = 0.5 * max(real(eig(0.5 * ((Ad + Ad') + (Ad + Ad')'))));
 c12 = estimate_c12(Ls, gammas);
-[shifts, lus, t_off, fillin, ~] = compute_adi_shifts_and_lus(A, 8, true);
+[shifts, lus, t_off, fillin, ~] = timed_offline(A, 8, true, 5);
 fprintf('  [Conv m=256] ||A||_2=%.2f, omega=%.3f, C12=%.1f, fillin=%.2fx\n', nA, omA, c12, fillin);
 
-ref_256 = solve_lree_variant('LREE-GL2', A, Ls, gammas, Z0, T, 0.0025, 1e-7);
+ref_256 = solve_lree_variant('LREE-GL2', A, Ls, gammas, Z0, T, 0.001, 1e-8);
 rho_ref = ref_256.Z * ref_256.Z';
-ref_chk = solve_lree_variant('LREE-GL2', A, Ls, gammas, Z0, T, 0.005, 1e-7);
+ref_chk = solve_lree_variant('LREE-GL2', A, Ls, gammas, Z0, T, 0.002, 1e-8);
 ref_diff = schatten1_norm(ref_chk.Z * ref_chk.Z' - rho_ref);
-fprintf('  ref self-check: %.2e\n', ref_diff);
+fprintf('  ref self-check (m=256, 0.001 vs 0.002): %.2e\n', ref_diff);
 
 taus_c = [0.4, 0.2, 0.1, 0.05, 0.025];
 conv_rows = cell(numel(taus_c), 1);
@@ -363,15 +392,16 @@ for ti = 1:numel(taus_c)
     tau = taus_c(ti);
     fe = [];
     if tau >= 0.1
-        rf = solve_free(A, Ls, gammas, Z0, T, tau);
+        rf = run_timed_solver(@() solve_free(A, Ls, gammas, Z0, T, tau), 5);
         fe = struct('err1', schatten1_norm(rf.rho - rho_ref), 'max_tr_drift', rf.max_tr_drift, 'time_online', rf.time_online);
     end
-    ra = solve_lr_adi_free(A, Ls, gammas, Z0, T, tau, 1e-4, 1e-3, shifts, lus, ...
-        'offline_time', t_off, 'c12', c12, 'j_max', 40);
+    ra = run_timed_solver(@() solve_lr_adi_free(A, Ls, gammas, Z0, T, tau, 1e-4, 1e-3, shifts, lus, ...
+        'offline_time', t_off, 'c12', c12, 'j_max', 40), 5);
     ea = schatten1_norm(ra.Z * ra.Z' - rho_ref);
     bl = struct();
     for bi = 1:4
-        rb = solve_lree_variant(bnames{bi}, A, Ls, gammas, Z0, T, tau, 1e-4);
+        bn = bnames{bi};
+        rb = run_timed_solver(@() solve_lree_variant(bn, A, Ls, gammas, Z0, T, tau, 1e-4), 5);
         bl.(bkeys{bi}) = struct('err1', schatten1_norm(rb.Z * rb.Z' - rho_ref), ...
             'max_tr_drift', rb.max_tr_drift, 'max_rank', rb.max_rank, 'time_online', rb.time_online);
     end
@@ -393,14 +423,22 @@ end
 ms = [256, 512, 1024, 2048, 4096, 8192];
 scaling_rows = cell(numel(ms), 1);
 fprintf('  [Scaling m=256..8192, tau=0.1, T=0.8]\n');
+sh2k = []; lu2k = []; t_off_2k = 0; ra_2k_01 = []; rl_2k_mid_01 = [];
 for mi = 1:numel(ms)
     m = ms(mi);
     [~, Am, Lsm, gsm, Z0m] = build_1d_dissipative_chain(m, 0.5, 0.2, 8.0, 4.0, 4.0);
     c12_m = estimate_c12(Lsm, gsm);
-    [sh_m, lu_m, t_off_m, fillin_m, avg_nnz_m] = compute_adi_shifts_and_lus(Am, 8, false);
-    ra_m = solve_lr_adi_free(Am, Lsm, gsm, Z0m, T, 0.1, 1e-4, 1e-3, sh_m, lu_m, ...
-        'offline_time', t_off_m, 'c12', c12_m, 'j_max', 30);
-    rl_m = solve_lree_variant('LREE-Mid', Am, Lsm, gsm, Z0m, T, 0.1, 1e-4);
+    [sh_m, lu_m, t_off_m, fillin_m, avg_nnz_m] = timed_offline(Am, 8, false, 5);
+    ra_m = run_timed_solver(@() solve_lr_adi_free(Am, Lsm, gsm, Z0m, T, 0.1, 1e-4, 1e-3, sh_m, lu_m, ...
+        'offline_time', t_off_m, 'c12', c12_m, 'j_max', 30), 5);
+    rl_m = run_timed_solver(@() solve_lree_variant('LREE-Mid', Am, Lsm, gsm, Z0m, T, 0.1, 1e-4), 5);
+    if m == 2048
+        sh2k = sh_m;
+        lu2k = lu_m;
+        t_off_2k = t_off_m;
+        ra_2k_01 = ra_m;
+        rl_2k_mid_01 = rl_m;
+    end
     scaling_rows{mi} = struct('m', m, 'A_nnz', nnz(Am), 'lu_nnz', avg_nnz_m, ...
         'lu_fillin', fillin_m, 'n_shifts', numel(sh_m), 't_offline', t_off_m, ...
         't_online_adi', ra_m.time_online, 'k_mean', ra_m.mean_adi_iters, ...
@@ -410,21 +448,32 @@ for mi = 1:numel(ms)
         m, nnz(Am), avg_nnz_m, fillin_m, t_off_m * 1e3, ra_m.time_online, ra_m.mean_adi_iters, ra_m.max_rank, ra_m.max_rW, rl_m.time_online);
 end
 
-% Part 3: Accuracy vs time at m=2048
+% Part 3: Accuracy vs time at m=2048 (reusing exact m=2048 offline LU and tau=0.1 median timings)
 fprintf('  [Acc vs time m=2048, T=0.8]\n');
 [~, A2k, Ls2k, gs2k, Z02k] = build_1d_dissipative_chain(2048, 0.5, 0.2, 8.0, 4.0, 4.0);
 c12_2k = estimate_c12(Ls2k, gs2k);
-[sh2k, lu2k, t_off_2k, ~, ~] = compute_adi_shifts_and_lus(A2k, 8, false);
-ref_2k = solve_lree_variant('LREE-GL2', A2k, Ls2k, gs2k, Z02k, T, 0.005, 1e-6);
+ref_2k = solve_lree_variant('LREE-GL2', A2k, Ls2k, gs2k, Z02k, T, 0.001, 1e-7);
+ref_2k_chk = solve_lree_variant('LREE-GL2', A2k, Ls2k, gs2k, Z02k, T, 0.002, 1e-7);
+ref_diff_2k = lr_schatten1_err(ref_2k.Z, ref_2k_chk.Z);
+fprintf('  ref self-check (m=2048, 0.001 vs 0.002): %.2e\n', ref_diff_2k);
 avt_rows = cell(numel(taus_c), 1);
 for ti = 1:numel(taus_c)
     tau = taus_c(ti);
-    ra = solve_lr_adi_free(A2k, Ls2k, gs2k, Z02k, T, tau, 1e-4, 1e-3, sh2k, lu2k, ...
-        'offline_time', t_off_2k, 'c12', c12_2k, 'j_max', 30);
+    if abs(tau - 0.1) < 1e-12
+        ra = ra_2k_01;
+    else
+        ra = run_timed_solver(@() solve_lr_adi_free(A2k, Ls2k, gs2k, Z02k, T, tau, 1e-4, 1e-3, sh2k, lu2k, ...
+            'offline_time', t_off_2k, 'c12', c12_2k, 'j_max', 30), 5);
+    end
     ea = lr_schatten1_err(ra.Z, ref_2k.Z);
     bl = struct();
     for bi = 1:4
-        rb = solve_lree_variant(bnames{bi}, A2k, Ls2k, gs2k, Z02k, T, tau, 1e-4);
+        bn = bnames{bi};
+        if abs(tau - 0.1) < 1e-12 && strcmp(bn, 'LREE-Mid')
+            rb = rl_2k_mid_01;
+        else
+            rb = run_timed_solver(@() solve_lree_variant(bn, A2k, Ls2k, gs2k, Z02k, T, tau, 1e-4), 5);
+        end
         bl.(bkeys{bi}) = struct('err1', lr_schatten1_err(rb.Z, ref_2k.Z), ...
             'max_tr_drift', rb.max_tr_drift, 'time_online', rb.time_online, 'max_rank', rb.max_rank);
     end
@@ -438,7 +487,7 @@ for ti = 1:numel(taus_c)
 end
 
 data = struct('T', T, 'norm_A2_m256', nA, 'omega_A_m256', omA, 'C12', c12, ...
-    'ref_diff_256', ref_diff, 'convergence_m256', {conv_rows}, 'scaling', {scaling_rows}, ...
+    'ref_diff_256', ref_diff, 'ref_diff_2048', ref_diff_2k, 'convergence_m256', {conv_rows}, 'scaling', {scaling_rows}, ...
     'acc_vs_time_m2048', {avt_rows}, 't_offline_m2048', t_off_2k);
 save_json(fullfile(res_dir, 'exp2b_chain1d.json'), data);
 end
@@ -451,12 +500,12 @@ Ad = full(A);
 nA = norm(Ad, 2);
 omA = 0.5 * max(real(eig(0.5 * ((Ad + Ad') + (Ad + Ad')'))));
 c12 = estimate_c12(Ls, gammas);
-[shifts, lus, t_off, fillin, avg_nnz] = compute_adi_shifts_and_lus(A, 16, true);
+[shifts, lus, t_off, fillin, avg_nnz] = timed_offline(A, 16, true, 5);
 fprintf('  m=%d, ||A||_2=%.1f, omega=%.4f, C12=%.2f, fillin=%.2fx, t_off=%.1fms\n', 2 * N_c, nA, omA, c12, fillin, t_off * 1e3);
 
 obs = struct('n', n_op, 'sz', sz_op);
-ra = solve_lr_adi_free(A, Ls, gammas, Z0, T, tau, eps_cmp, 1e-3, shifts, lus, ...
-    'offline_time', t_off, 'c12', c12, 'j_max', 40, 'obs_ops', obs, 'record_every', 2, 'record_diagnostics', true);
+ra = run_timed_solver(@() solve_lr_adi_free(A, Ls, gammas, Z0, T, tau, eps_cmp, 1e-3, shifts, lus, ...
+    'offline_time', t_off, 'c12', c12, 'j_max', 40, 'obs_ops', obs, 'record_every', 2, 'record_diagnostics', true), 3);
 ref = solve_lree_variant('LREE-GL2', A, Ls, gammas, Z0, T, 0.01, 1e-6, obs, 20);
 final_err = lr_schatten1_err(ra.Z, ref.Z);
 fprintf('  ADI: t_on=%.2fs, k=%.1f, r=%d, rW=%d, q_raw=%d, q_used=%d, ref=%d, max_Em=%.2e, max_dr=%.2e, tr_err=%.2e, final_err=%.3f\n', ...
@@ -518,16 +567,16 @@ for si = 1:size(specs, 1)
     stiff_ratio = max_im / max(abs(max_re), 1e-15);
     c12 = estimate_c12(Ls, gammas);
     rho_ref = compute_exact_reference(A, Ls, gammas, Z0, T);
-    [shifts, lus, t_off, fillin, ~] = compute_adi_shifts_and_lus(A, 16, true);
+    [shifts, lus, t_off, fillin, ~] = timed_offline(A, 16, true, 5);
     fprintf('  [Regime: %s] gamma=%.2f, ||A||_2=%.2f, |Im|/|Re|=%.1f, fillin=%.2fx\n', nm, gamma, nA, stiff_ratio, fillin);
 
     rows = cell(numel(taus), 1);
     for ti = 1:numel(taus)
         tau = taus(ti);
-        rf = solve_free(A, Ls, gammas, Z0, T, tau);
+        rf = run_timed_solver(@() solve_free(A, Ls, gammas, Z0, T, tau), 5);
         ef = schatten1_norm(rf.rho - rho_ref);
-        ra = solve_lr_adi_free(A, Ls, gammas, Z0, T, tau, 1e-4, 1e-3, shifts, lus, ...
-            'offline_time', t_off, 'c12', c12, 'j_max', 80);
+        ra = run_timed_solver(@() solve_lr_adi_free(A, Ls, gammas, Z0, T, tau, 1e-4, 1e-3, shifts, lus, ...
+            'offline_time', t_off, 'c12', c12, 'j_max', 80), 5);
         adi = struct('failed', ra.failed, 'time_online', ra.time_online, ...
             'mean_adi_iters', ra.mean_adi_iters, 'max_rank', ra.max_rank, ...
             'max_rW', ra.max_rW, 'max_E_minus', ra.max_E_minus);
@@ -540,7 +589,8 @@ for si = 1:size(specs, 1)
         end
         bl = struct();
         for bi = 1:4
-            rb = solve_lree_variant(bnames{bi}, A, Ls, gammas, Z0, T, tau, 1e-4);
+            bn = bnames{bi};
+            rb = run_timed_solver(@() solve_lree_variant(bn, A, Ls, gammas, Z0, T, tau, 1e-4), 5);
             bl.(bkeys{bi}) = struct('err1', schatten1_norm(rb.Z * rb.Z' - rho_ref), ...
                 'max_tr_drift', rb.max_tr_drift, 'time_online', rb.time_online);
         end
@@ -568,7 +618,8 @@ lyap_min = min(abs(ev_n + conj(ev_n).'), [], 'all');
 rho_ref_n = compute_exact_reference(An, Lsn, gsn, Z0n, 1.0);
 nh_solvers = struct();
 for bi = 1:4
-    rb = solve_lree_variant(bnames{bi}, An, Lsn, gsn, Z0n, 1.0, 0.1, 1e-6);
+    bn = bnames{bi};
+    rb = run_timed_solver(@() solve_lree_variant(bn, An, Lsn, gsn, Z0n, 1.0, 0.1, 1e-6), 5);
     nh_solvers.(bkeys{bi}) = struct('err1', schatten1_norm(rb.Z * rb.Z' - rho_ref_n), 'time_online', rb.time_online);
 end
 fprintf('  [Non-Hurwitz m=16] maxRe=%.2e, min|li+lj*|=%.2e, LREE=%.3f, Mid=%.3f, GL2=%.3f\n', ...
@@ -581,9 +632,15 @@ for ki = 1:numel(Ks)
     K = Ks(ki); mq = 2^K;
     [~, Aq] = build_ising_chain(2, K, 1.5, 0.5, 1.0, 0.2, 'nn', 'dephasing');
     I = speye(mq);
-    t0 = tic;
-    [Lq, Uq] = lu(Aq + (-1.0 - 1.0i) * I);
-    t_lu = toc(t0);
+    lu(Aq + (-1.0 - 1.0i) * I); % warmup
+    n_lu_reps = 3 + 2 * (mq <= 1024);
+    t_lus = zeros(n_lu_reps, 1);
+    for ri = 1:n_lu_reps
+        t0 = tic;
+        [Lq, Uq] = lu(Aq + (-1.0 - 1.0i) * I);
+        t_lus(ri) = toc(t0);
+    end
+    t_lu = median(t_lus);
     nq = nnz(Lq) + nnz(Uq);
     ising_fill{ki} = struct('K', K, 'm', mq, 'A_nnz', nnz(Aq), 'lu_nnz', nq, 'fillin', nq / nnz(Aq), 't_1lu', t_lu);
     fprintf('  Ising nn K=%2d (m=%4d): A_nnz=%5d, lu_nnz=%7d (%.2fx), t_1lu=%.3fs\n', K, mq, nnz(Aq), nq, nq / nnz(Aq), t_lu);
@@ -605,7 +662,7 @@ bkeys  = {'LREE', 'LREE_Trap', 'LREE_Mid', 'LREE_GL2'};
 [~, A128, Ls128, gs128, Z0_128, ~, ~, P1_128, P2_128] = build_fast_reset_jc(64);
 c12_128 = estimate_c12(Ls128, gs128);
 nA_128 = norm(full(A128), 2);
-[sh128, lu128, t_off_128, fill_128, nnz_128] = compute_adi_shifts_and_lus(A128, num_shifts, true);
+[sh128, lu128, t_off_128, fill_128, nnz_128] = timed_offline(A128, num_shifts, true, 5);
 ref_128 = solve_lree_variant('LREE-GL2', A128, Ls128, gs128, Z0_128, T, 5e-4, 1e-8);
 ref2_128 = solve_lree_variant('LREE-GL2', A128, Ls128, gs128, Z0_128, T, 1e-3, 1e-8);
 self_128 = lr_schatten1_err(ref_128.Z, ref2_128.Z);
@@ -621,15 +678,15 @@ for ti = 1:numel(taus_128)
     tau = taus_128(ti);
     fe = [];
     if tau >= 0.0625
-        rf = solve_free(A128, Ls128, gs128, Z0_128, T, tau);
+        rf = run_timed_solver(@() solve_free(A128, Ls128, gs128, Z0_128, T, tau), 5);
         fe = struct('err1', schatten1_norm(rf.rho - rho_ref_128), 'time_online', rf.time_online, ...
             'max_tr_drift', rf.max_tr_drift, ...
             'P1', real(trace(P1_128 * rf.rho)), 'P2', real(trace(P2_128 * rf.rho)));
     end
     ae = [];
     if tau >= 0.015625
-        ra = solve_lr_adi_free(A128, Ls128, gs128, Z0_128, T, tau, eps_cmp, eta_adi, sh128, lu128, ...
-            'offline_time', t_off_128, 'c12', c12_128, 'j_max', j_max);
+        ra = run_timed_solver(@() solve_lr_adi_free(A128, Ls128, gs128, Z0_128, T, tau, eps_cmp, eta_adi, sh128, lu128, ...
+            'offline_time', t_off_128, 'c12', c12_128, 'j_max', j_max), 5);
         ae = struct('failed', ra.failed, 'err1', lr_schatten1_err(ra.Z, ref_128.Z), ...
             'time_online', ra.time_online, 'mean_adi_iters', ra.mean_adi_iters, ...
             'max_rank', ra.max_rank, 'max_rW', ra.max_rW, 'max_E_minus', ra.max_E_minus, ...
@@ -639,7 +696,8 @@ for ti = 1:numel(taus_128)
     end
     bl = struct();
     for bi = 1:4
-        rb = solve_lree_variant(bnames{bi}, A128, Ls128, gs128, Z0_128, T, tau, eps_cmp);
+        bn = bnames{bi};
+        rb = run_timed_solver(@() solve_lree_variant(bn, A128, Ls128, gs128, Z0_128, T, tau, eps_cmp), 5);
         bl.(bkeys{bi}) = struct('err1', lr_schatten1_err(rb.Z, ref_128.Z), ...
             'time_online', rb.time_online, 'max_tr_drift', rb.max_tr_drift, 'max_rank', rb.max_rank, ...
             'P1', real(sum(conj(rb.Z) .* (P1_128 * rb.Z), 'all')), ...
@@ -662,7 +720,7 @@ end
 % Part B: m=2048
 [~, A2k, Ls2k, gs2k, Z0_2k, ~, ~, P1_2k, P2_2k] = build_fast_reset_jc(1024);
 c12_2k = estimate_c12(Ls2k, gs2k);
-[sh2k, lu2k, t_off_2k, fill_2k, nnz_2k] = compute_adi_shifts_and_lus(A2k, num_shifts, false);
+[sh2k, lu2k, t_off_2k, fill_2k, nnz_2k] = timed_offline(A2k, num_shifts, false, 5);
 ref_2k = solve_lree_variant('LREE-GL2', A2k, Ls2k, gs2k, Z0_2k, T, 5e-4, 1e-8);
 ref2_2k = solve_lree_variant('LREE-GL2', A2k, Ls2k, gs2k, Z0_2k, T, 1e-3, 1e-8);
 self_2k = lr_schatten1_err(ref_2k.Z, ref2_2k.Z);
@@ -675,8 +733,9 @@ adi_taus = [0.25, 0.125, 0.0625, 0.03125];
 adi_rows_2k = cell(numel(adi_taus), 1);
 for ti = 1:numel(adi_taus)
     tau = adi_taus(ti);
-    ra = solve_lr_adi_free(A2k, Ls2k, gs2k, Z0_2k, T, tau, eps_cmp, eta_adi, sh2k, lu2k, ...
-        'offline_time', t_off_2k, 'c12', c12_2k, 'j_max', j_max);
+    n_reps = 5 - 2 * (tau < 0.05);
+    ra = run_timed_solver(@() solve_lr_adi_free(A2k, Ls2k, gs2k, Z0_2k, T, tau, eps_cmp, eta_adi, sh2k, lu2k, ...
+        'offline_time', t_off_2k, 'c12', c12_2k, 'j_max', j_max), n_reps);
     p1a = real(sum(conj(ra.Z) .* (P1_2k * ra.Z), 'all'));
     p2a = real(sum(conj(ra.Z) .* (P2_2k * ra.Z), 'all'));
     e = struct('tau', tau, 'failed', ra.failed, 'err1', lr_schatten1_err(ra.Z, ref_2k.Z), ...
@@ -699,7 +758,8 @@ for qi = 1:size(q_specs, 1)
     qrows = cell(numel(tlist), 1);
     for ti = 1:numel(tlist)
         tau = tlist(ti);
-        rb = solve_lree_variant(vname, A2k, Ls2k, gs2k, Z0_2k, T, tau, eps_cmp);
+        n_reps = 5 - 2 * (tau <= 0.004);
+        rb = run_timed_solver(@() solve_lree_variant(vname, A2k, Ls2k, gs2k, Z0_2k, T, tau, eps_cmp), n_reps);
         p1b = real(sum(conj(rb.Z) .* (P1_2k * rb.Z), 'all'));
         p2b = real(sum(conj(rb.Z) .* (P2_2k * rb.Z), 'all'));
         qrows{ti} = struct('tau', tau, 'err1', lr_schatten1_err(rb.Z, ref_2k.Z), ...
