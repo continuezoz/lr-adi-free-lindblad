@@ -275,6 +275,9 @@ labels = {'no_precompress', 'with_precompress'};
 for idx = 1:2
     res = run_timed_solver(@() solve_lr_adi_free(Ai, Lsi, gsi, Z0i, 1.0, 0.2, 1e-4, 1e-3, shifts_i, lus_i, ...
         'precompress_W', flags(idx), 'theta_W', 0.1, 'c12', c12_i, 'j_max', 60), 5);
+    if res.failed
+        error('run_all_benchmarks:AblationFailed', 'Ising ablation (%s) failed at step %d.', labels{idx}, res.fail_step);
+    end
     ef = schatten1_norm(res.Z * res.Z' - ref_i);
     abl_ising.(labels{idx}) = struct('failed', res.failed, 'max_q_raw', res.max_q_raw, ...
         'max_q_used', res.max_q_used, 'max_rW', res.max_rW, 'max_rank', res.max_rank, ...
@@ -294,6 +297,9 @@ abl_jc = struct();
 for idx = 1:2
     res = run_timed_solver(@() solve_lr_adi_free(Aj, Lsj, gsj, Z0j, 1.0, 0.1, 1e-4, 1e-3, shifts_j, lus_j, ...
         'precompress_W', flags(idx), 'theta_W', 0.1, 'c12', c12_j, 'j_max', 40), 5);
+    if res.failed
+        error('run_all_benchmarks:AblationFailed', 'JC ablation (%s) failed at step %d.', labels{idx}, res.fail_step);
+    end
     ef = schatten1_norm(res.Z * res.Z' - ref_j);
     abl_jc.(labels{idx}) = struct('failed', res.failed, 'max_q_raw', res.max_q_raw, ...
         'max_q_used', res.max_q_used, 'max_rW', res.max_rW, 'max_rank', res.max_rank, ...
@@ -310,9 +316,12 @@ c12_f2k = estimate_c12(Lsf2k, gsf2k);
 abl_fr2k = struct();
 Z_np_ref = [];
 for idx = 1:2
-    n_reps_f = 3 + 2 * (idx == 2);
+    n_reps_f = 5;
     res = run_timed_solver(@() solve_lr_adi_free(Af2k, Lsf2k, gsf2k, Z0f2k, 1.0, 0.25, 1e-5, 1e-4, sh_f2k, lu_f2k, ...
         'precompress_W', flags(idx), 'theta_W', 0.1, 'c12', c12_f2k, 'j_max', 80), n_reps_f);
+    if res.failed
+        error('run_all_benchmarks:AblationFailed', 'FR-JC 2048 ablation (%s) failed at step %d.', labels{idx}, res.fail_step);
+    end
     if idx == 1
         Z_np_ref = res.Z;
         ediff = 0.0;
@@ -378,20 +387,37 @@ for ci = [1, 3]
         nm, e.failed, e.max_q_raw, e.max_q_used, e.max_rank, e.max_rW, e.mean_adi_iters, e.n_refinements, e.max_E_minus, e.time_online);
 end
 
-% Adaptive refinement on long-time JC (m=128, T=10.0, tau=0.1, eps_cmp=1e-4): easy vs hard steps
+% Adaptive refinement on long-time JC (m=128, T=10.0, tau=0.1, eps_cmp=1e-4):
+% Warm up each variant once, then interleave 5 rounds to suppress thermal/load skew.
 ref_tj = solve_free(Aj, Lsj, gsj, Z0j, 10.0, 0.1, sc_j).rho;
 jc_cfgs = {
     'static_abort',    1e-3, false, true;
     'adaptive_refine', 1e-3, true,  true;
     'fixed_1e4',       1e-4, false, true;
     'fixed_1e5',       1e-5, false, true};
-adapt_jc = struct();
-for ci = 1:size(jc_cfgs, 1)
-    nm = jc_cfgs{ci, 1};
-    res = run_timed_solver(@() solve_lr_adi_free(Aj, Lsj, gsj, Z0j, 10.0, 0.1, 1e-4, jc_cfgs{ci, 2}, shifts_j, lus_j, ...
+n_jc = size(jc_cfgs, 1);
+n_jc_reps = 5;
+jc_times = zeros(n_jc, n_jc_reps);
+jc_last = cell(n_jc, 1);
+for ci = 1:n_jc
+    solve_lr_adi_free(Aj, Lsj, gsj, Z0j, 10.0, 0.1, 1e-4, jc_cfgs{ci, 2}, shifts_j, lus_j, ...
         'precompress_W', true, 'theta_W', 0.1, 'c12', c12_j, 'j_max', 40, ...
-        'adaptive_refine', jc_cfgs{ci, 3}, 'abort_on_em_exceed', jc_cfgs{ci, 4}), 3);
-    e = struct('failed', res.failed, 'time_online', res.time_online, 'max_rank', res.max_rank, ...
+        'adaptive_refine', jc_cfgs{ci, 3}, 'abort_on_em_exceed', jc_cfgs{ci, 4});
+end
+for ri = 1:n_jc_reps
+    for ci = 1:n_jc
+        res = solve_lr_adi_free(Aj, Lsj, gsj, Z0j, 10.0, 0.1, 1e-4, jc_cfgs{ci, 2}, shifts_j, lus_j, ...
+            'precompress_W', true, 'theta_W', 0.1, 'c12', c12_j, 'j_max', 40, ...
+            'adaptive_refine', jc_cfgs{ci, 3}, 'abort_on_em_exceed', jc_cfgs{ci, 4});
+        jc_times(ci, ri) = res.time_online;
+        jc_last{ci} = res;
+    end
+end
+adapt_jc = struct();
+for ci = 1:n_jc
+    nm = jc_cfgs{ci, 1};
+    res = jc_last{ci};
+    e = struct('failed', res.failed, 'time_online', median(jc_times(ci, :)), 'max_rank', res.max_rank, ...
         'max_rW', res.max_rW, 'max_q_raw', res.max_q_raw, 'max_q_used', res.max_q_used, ...
         'mean_adi_iters', res.mean_adi_iters, 'max_E_minus', res.max_E_minus, 'n_refinements', res.n_refinements);
     if res.failed
@@ -440,6 +466,9 @@ for ti = 1:numel(taus)
     ef = schatten1_norm(rf.rho - rho_ref);
     ra = run_timed_solver(@() solve_lr_adi_free(A, Ls, gammas, Z0, T, tau, eps_cmp, 1e-3, shifts, lus, ...
         'offline_time', t_off, 'c12', c12, 'j_max', 60), 5);
+    if ra.failed
+        error('run_all_benchmarks:Exp2aFailed', 'Cavity m=64 tau=%.4f failed at step %d.', tau, ra.fail_step);
+    end
     ea = schatten1_norm(ra.Z * ra.Z' - rho_ref);
     ea_free = schatten1_norm(ra.Z * ra.Z' - rf.rho);
     bl = struct();
@@ -502,7 +531,11 @@ for ti = 1:numel(taus_c)
         'time_online', rf.time_online, 'time_offline', sc_free.offline_time);
     ra = run_timed_solver(@() solve_lr_adi_free(A, Ls, gammas, Z0, T, tau, 1e-4, 1e-3, shifts, lus, ...
         'offline_time', t_off, 'c12', c12, 'j_max', 40), 5);
+    if ra.failed
+        error('run_all_benchmarks:Exp2bFailed', 'Chain m=256 tau=%.3f failed at step %d.', tau, ra.fail_step);
+    end
     ea = schatten1_norm(ra.Z * ra.Z' - rho_ref);
+    ea_free = schatten1_norm(ra.Z * ra.Z' - rf.rho);
     bl = struct();
     for bi = 1:4
         bn = bnames{bi};
@@ -515,12 +548,12 @@ for ti = 1:numel(taus_c)
         'max_tr_drift', rm.max_tr_drift, 'max_rank', rm.max_rank, 'time_online', rm.time_online);
 
     conv_rows{ti} = struct('tau', tau, 'A_tau', nA * tau, 'FREE', fe, ...
-        'LR_ADI_FREE', struct('err1', ea, 'max_tr_drift', ra.max_tr_drift, 'max_E_minus', ra.max_E_minus, ...
+        'LR_ADI_FREE', struct('err1', ea, 'err_vs_free', ea_free, 'max_tr_drift', ra.max_tr_drift, 'max_E_minus', ra.max_E_minus, ...
             'max_rank', ra.max_rank, 'max_rW', ra.max_rW, 'mean_adi_iters', ra.mean_adi_iters, ...
             'time_online', ra.time_online, 'time_offline', t_off), ...
         'baselines', bl);
-    fprintf('  tau=%.3f: FREE=%.4f(%.4fs) ADI=%.4f(%.4fs,k=%.2f,dr=%.1e) LREE=%.4f Mid=%.4f GL2=%.4f LREM=%.4f(%.4fs)\n', ...
-        tau, fe.err1, fe.time_online, ea, ra.time_online, ra.mean_adi_iters, ra.max_tr_drift, ...
+    fprintf('  tau=%.3f: FREE=%.4f(%.4fs) ADI=%.4f(diff=%.2e,%.4fs,k=%.2f,dr=%.1e) LREE=%.4f Mid=%.4f GL2=%.4f LREM=%.4f(%.4fs)\n', ...
+        tau, fe.err1, fe.time_online, ea, ea_free, ra.time_online, ra.mean_adi_iters, ra.max_tr_drift, ...
         bl.LREE.err1, bl.LREE_Mid.err1, bl.LREE_GL2.err1, bl.LREM.err1, bl.LREM.time_online);
 end
 
@@ -536,6 +569,9 @@ for mi = 1:numel(ms)
     [sh_m, lu_m, t_off_m, fillin_m, avg_nnz_m] = timed_offline(Am, 8, false, 5);
     ra_m = run_timed_solver(@() solve_lr_adi_free(Am, Lsm, gsm, Z0m, T, 0.1, 1e-4, 1e-3, sh_m, lu_m, ...
         'offline_time', t_off_m, 'c12', c12_m, 'j_max', 30), 5);
+    if ra_m.failed
+        error('run_all_benchmarks:Exp2bScalingFailed', 'Chain scaling m=%d failed at step %d.', m, ra_m.fail_step);
+    end
     rl_m = run_timed_solver(@() solve_lree_variant('LREE-Mid', Am, Lsm, gsm, Z0m, T, 0.1, 1e-4), 5);
     rm_m = run_timed_solver(@() solve_lrem(Am, Lsm, gsm, Z0m, T, 0.1, 1e-4), 5);
     if m == 2048
@@ -568,6 +604,9 @@ for ti = 1:numel(taus_c)
     else
         ra = run_timed_solver(@() solve_lr_adi_free(A2k, Ls2k, gs2k, Z02k, T, tau, 1e-4, 1e-3, sh2k, lu2k, ...
             'offline_time', t_off_2k, 'c12', c12_2k, 'j_max', 30), 5);
+    end
+    if ra.failed
+        error('run_all_benchmarks:Exp2bAvtFailed', 'Chain m=2048 tau=%.3f failed at step %d.', tau, ra.fail_step);
     end
     ea = lr_schatten1_err(ra.Z, ref_2k.Z);
     bl = struct();
@@ -625,7 +664,10 @@ obs = struct('n', n_op, 'sz', sz_op);
 fprintf('  exact vectorized trajectory computed (51 points, Tr=%.15f)\n', real(trace(rho_ref)));
 
 ra = run_timed_solver(@() solve_lr_adi_free(A, Ls, gammas, Z0, T, tau, eps_cmp, 1e-3, shifts, lus, ...
-    'offline_time', t_off, 'c12', c12, 'j_max', 40, 'obs_ops', obs, 'record_every', 2, 'record_diagnostics', true), 3);
+    'offline_time', t_off, 'c12', c12, 'j_max', 40, 'obs_ops', obs, 'record_every', 2, 'record_diagnostics', true), 5);
+if ra.failed
+    error('run_all_benchmarks:Exp3Failed', 'JC m=128 failed at step %d.', ra.fail_step);
+end
 final_err = schatten1_norm(ra.Z * ra.Z' - rho_ref);
 
 % Compare against cached-Schur FREE and all low-rank baselines at tau=0.1
@@ -660,12 +702,12 @@ for mi = 1:numel(ms)
     mt = ms(mi);
     I = speye(mt);
     [~, Ac_t] = build_thermal_cavity(mt, 0.2, 0.2, 5.0, 1.0, 2.0);
-    [Lc, Uc] = lu(Ac_t + (-1.0 - 1.0i) * I);
+    [Lc, Uc, ~, ~, ~] = lu(Ac_t + (-1.0 - 1.0i) * I);
     nc = nnz(Lc) + nnz(Uc);
     cav_fill{mi} = struct('m', mt, 'A_nnz', nnz(Ac_t), 'lu_nnz', nc, 'fillin', nc / nnz(Ac_t));
 
     [~, Aj_t] = build_jaynes_cummings(mt / 2, 1.0, 1.0, 0.6, 0.8, 0.5, 0.08, 0.35, 0.15, 3);
-    [Lj, Uj] = lu(Aj_t + (-1.0 - 1.0i) * I);
+    [Lj, Uj, ~, ~, ~] = lu(Aj_t + (-1.0 - 1.0i) * I);
     nj = nnz(Lj) + nnz(Uj);
     jc_fill{mi} = struct('m', mt, 'A_nnz', nnz(Aj_t), 'lu_nnz', nj, 'fillin', nj / nnz(Aj_t));
     fprintf('  LU m=%4d: cavity=%.2fx(%d), JC=%.2fx(%d)\n', mt, nc / nnz(Ac_t), nc, nj / nnz(Aj_t), nj);
@@ -729,6 +771,7 @@ for si = 1:size(specs, 1)
             adi.fail_E_minus = ra.fail_E_minus;
         else
             adi.err1 = schatten1_norm(ra.Z * ra.Z' - rho_ref);
+            adi.err_vs_free = schatten1_norm(ra.Z * ra.Z' - rf.rho);
             adi.max_tr_drift = ra.max_tr_drift;
         end
         bl = struct();
@@ -778,30 +821,38 @@ nh_solvers.LREM = struct('err1', schatten1_norm(rm_n.Z * rm_n.Z' - rho_ref_n), '
 fprintf('  [Non-Hurwitz m=16] maxRe=%.2e, min|li+lj*|=%.2e, LREE=%.4f, Mid=%.4f, GL2=%.4f, LREM=%.4f\n', ...
     max_re_n, lyap_min, nh_solvers.LREE.err1, nh_solvers.LREE_Mid.err1, nh_solvers.LREE_GL2.err1, nh_solvers.LREM.err1);
 
-% Hypercube LU fill-in (K=6,8,10,12)
+% Hypercube LU fill-in (K=6,8,10,12) using actual 5-output UMFPACK ordering
 Ks = [6, 8, 10, 12];
 ising_fill = cell(numel(Ks), 1);
+mq_vec = zeros(numel(Ks), 1);
+nq_vec = zeros(numel(Ks), 1);
 for ki = 1:numel(Ks)
     K = Ks(ki); mq = 2^K;
     [~, Aq] = build_ising_chain(2, K, 1.5, 0.5, 1.0, 0.2, 'nn', 'dephasing');
     I = speye(mq);
-    lu(Aq + (-1.0 - 1.0i) * I); % warmup
+    [~, ~, ~, ~, ~] = lu(Aq + (-1.0 - 1.0i) * I); % warmup
     n_lu_reps = 3 + 2 * (mq <= 1024);
     t_lus = zeros(n_lu_reps, 1);
     for ri = 1:n_lu_reps
         t0 = tic;
-        [Lq, Uq] = lu(Aq + (-1.0 - 1.0i) * I);
+        [Lq, Uq, ~, ~, ~] = lu(Aq + (-1.0 - 1.0i) * I);
         t_lus(ri) = toc(t0);
     end
     t_lu = median(t_lus);
     nq = nnz(Lq) + nnz(Uq);
+    mq_vec(ki) = mq;
+    nq_vec(ki) = nq;
     ising_fill{ki} = struct('K', K, 'm', mq, 'A_nnz', nnz(Aq), 'lu_nnz', nq, 'fillin', nq / nnz(Aq), 't_1lu', t_lu);
     fprintf('  Ising nn K=%2d (m=%4d): A_nnz=%5d, lu_nnz=%7d (%.2fx), t_1lu=%.3fs\n', K, mq, nnz(Aq), nq, nq / nnz(Aq), t_lu);
 end
+p_fit = polyfit(log(mq_vec), log(nq_vec), 1);
+ising_nn_exp = p_fit(1);
+fprintf('  Ising nn UMFPACK LU nnz power-law exponent: %.4f\n', ising_nn_exp);
 
 data = struct('regimes', regimes, ...
     'non_hurwitz', struct('m', 16, 'max_re', max_re_n, 'min_lyap_eig', lyap_min, 'solvers', nh_solvers), ...
-    'ising_nn_lu_scaling', {ising_fill});
+    'ising_nn_lu_scaling', {ising_fill}, ...
+    'ising_nn_nnz_exponent', ising_nn_exp);
 save_json(fullfile(res_dir, 'exp4_ising_regimes.json'), data);
 end
 
@@ -844,7 +895,12 @@ for ti = 1:numel(taus_128)
     if tau >= 0.015625
         ra = run_timed_solver(@() solve_lr_adi_free(A128, Ls128, gs128, Z0_128, T, tau, eps_cmp, eta_adi, sh128, lu128, ...
             'offline_time', t_off_128, 'c12', c12_128, 'j_max', j_max), 5);
-        ae = struct('failed', ra.failed, 'err1', schatten1_norm(ra.Z * ra.Z' - rho_ref_128), ...
+        if ra.failed
+            error('run_all_benchmarks:Exp5m128Failed', 'Fast-reset m=128 tau=%.6f failed at step %d.', tau, ra.fail_step);
+        end
+        rho_a128 = ra.Z * ra.Z';
+        ae = struct('failed', ra.failed, 'err1', schatten1_norm(rho_a128 - rho_ref_128), ...
+            'err_vs_free', schatten1_norm(rho_a128 - rf.rho), ...
             'time_online', ra.time_online, 'time_offline', t_off_128, ...
             'mean_adi_iters', ra.mean_adi_iters, 'max_rank', ra.max_rank, 'max_rW', ra.max_rW, ...
             'max_E_minus', ra.max_E_minus, 'max_tr_drift', ra.max_tr_drift, ...
@@ -897,6 +953,9 @@ for ti = 1:numel(adi_taus)
     n_reps = 5 - 2 * (tau < 0.05);
     ra = run_timed_solver(@() solve_lr_adi_free(A2k, Ls2k, gs2k, Z0_2k, T, tau, eps_cmp, eta_adi, sh2k, lu2k, ...
         'offline_time', t_off_2k, 'c12', c12_2k, 'j_max', j_max), n_reps);
+    if ra.failed
+        error('run_all_benchmarks:Exp5m2048Failed', 'Fast-reset m=2048 tau=%.5f failed at step %d.', tau, ra.fail_step);
+    end
     p1a = real(sum(conj(ra.Z) .* (P1_2k * ra.Z), 'all'));
     p2a = real(sum(conj(ra.Z) .* (P2_2k * ra.Z), 'all'));
     e = struct('tau', tau, 'failed', ra.failed, 'err1', lr_schatten1_err(ra.Z, Zref_2k), ...

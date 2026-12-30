@@ -16,8 +16,8 @@ if t == 0 || n0 == 0
     return;
 end
 
-% Conservative double-precision theta_m bounds (u = 2^-53, adapted from
-% Al-Mohy & Higham 2011; using exact 1-norm scaling)
+% Double-precision theta_m constants from Al-Mohy & Higham (2011), Table 3.1
+% (u = 2^-53; paired with exact 1-norm scaling and trace shifting).
 m_vals = 5:5:55;
 theta = [ ...
     2.40804556225967e-03, ... % m=5
@@ -28,9 +28,9 @@ theta = [ ...
     3.50000000000000e+00, ... % m=30
     4.70000000000000e+00, ... % m=35
     6.00000000000000e+00, ... % m=40
-    7.40000000000000e+00, ... % m=45
-    8.80000000000000e+00, ... % m=50
-    1.03000000000000e+01];    % m=55
+    7.20000000000000e+00, ... % m=45
+    8.50000000000000e+00, ... % m=50
+    9.90000000000000e+00];    % m=55
 
 % Trace shift: A <- A - mu*I
 mu = full(trace(A)) / n;

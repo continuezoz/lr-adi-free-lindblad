@@ -23,14 +23,16 @@ Zt = U' * Z0;
 rhot = Zt * Zt';
 max_lyap_res = 0.0;
 max_tr_drift = 0.0;
+Wt1 = [];
+rhs1 = [];
 for n = 1:N
     rho_tilde = ET * rhot * ET';
     rhs = rho_tilde - rhot;
     W_rev = sylvester(Ts, T2, rhs(:, end:-1:1));
     Wt = W_rev(:, end:-1:1);
     if n == 1
-        res = norm(Ts * Wt + Wt * Ts' - rhs, 'fro');
-        max_lyap_res = max(max_lyap_res, res);
+        Wt1 = Wt;
+        rhs1 = rhs;
     end
     rho_next = rho_tilde;
     for k = 1:K
@@ -44,6 +46,7 @@ end
 rho = U * rhot * U';
 rho = 0.5 * (rho + rho');
 elapsed = toc(t0);
+max_lyap_res = norm(Ts * Wt1 + Wt1 * Ts' - rhs1, 'fro');
 
 out = struct('rho', rho, 'time_online', elapsed, ...
              'time_offline', schur_cache.offline_time, ...

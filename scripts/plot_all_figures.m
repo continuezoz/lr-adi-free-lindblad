@@ -109,8 +109,8 @@ h4 = loglog(ax2, taus_b, trap_e, '-.v', 'Color', col_trap, 'LineWidth', 1.35, 'M
 h5 = loglog(ax2, taus_b, mid_e,  '--d', 'Color', col_mid,  'LineWidth', 1.35, 'MarkerSize', 4.8);
 h6 = loglog(ax2, taus_b, gl2_e,  '-.p', 'Color', col_gl2,  'LineWidth', 1.35, 'MarkerSize', 5.8);
 h7 = loglog(ax2, taus_b, lrem_e, '-x',  'Color', col_lrem, 'LineWidth', 1.5,  'MarkerSize', 6.0);
-tau_ref = [0.025, 0.12];
-h8 = loglog(ax2, tau_ref, 0.085 * (tau_ref / 0.025), ':', 'Color', col_gray, 'LineWidth', 1.3);
+tau_ref = [0.025, 0.14];
+h8 = loglog(ax2, tau_ref, 0.068 * (tau_ref / 0.025), ':', 'Color', col_gray, 'LineWidth', 1.3);
 xlabel(ax2, 'Step size $\tau$', 'Interpreter', 'latex');
 ylabel(ax2, 'Relative Schatten-1 error', 'Interpreter', 'latex');
 title(ax2, '(b) 1D dissipative chain ($m=256$)', 'Interpreter', 'latex');
@@ -142,14 +142,24 @@ cc = d3.cavity_lu_scaling; if ~iscell(cc), cc = num2cell(cc); end
 jc = d3.jc_lu_scaling; if ~iscell(jc), jc = num2cell(jc); end
 is = d4.ising_nn_lu_scaling; if ~iscell(is), is = num2cell(is); end
 
-loglog(ax1, cellfun(@(r) r.m, is), cellfun(@(r) r.lu_nnz, is), '-s',  'Color', col_lree, 'LineWidth', 1.6, 'MarkerSize', 5.2, 'DisplayName', 'Ising nn (hypercube)'); hold(ax1, 'on');
+is_m = cellfun(@(r) r.m, is);
+is_n = cellfun(@(r) r.lu_nnz, is);
+if isfield(d4, 'ising_nn_nnz_exponent')
+    exp_nnz = d4.ising_nn_nnz_exponent;
+else
+    pf = polyfit(log(is_m(:)), log(is_n(:)), 1);
+    exp_nnz = pf(1);
+end
+loglog(ax1, is_m, is_n, '-s',  'Color', col_lree, 'LineWidth', 1.6, 'MarkerSize', 5.2, 'DisplayName', 'Ising nn (hypercube)'); hold(ax1, 'on');
 loglog(ax1, cellfun(@(r) r.m, jc), cellfun(@(r) r.lu_nnz, jc), '-d',  'Color', col_mid,  'LineWidth', 1.6, 'MarkerSize', 4.8, 'DisplayName', 'Jaynes--Cummings');
 loglog(ax1, cellfun(@(r) r.m, sc), cellfun(@(r) r.lu_nnz, sc), '-o',  'Color', col_adi,  'LineWidth', 1.6, 'MarkerSize', 5.2, 'DisplayName', '1D dissipative chain');
 loglog(ax1, cellfun(@(r) r.m, cc), cellfun(@(r) r.lu_nnz, cc), '--^', 'Color', col_trap, 'LineWidth', 1.4, 'MarkerSize', 5.2, 'DisplayName', 'Thermal cavity');
 mr1 = [256, 4096];
 loglog(ax1, mr1, 2.2 * mr1, ':', 'Color', col_gray, 'LineWidth', 1.2, 'DisplayName', '$O(m)$');
 mr2 = [128, 2048];
-loglog(ax1, mr2, 0.22 * (mr2.^1.98), '--', 'Color', [0.55, 0.55, 0.55], 'LineWidth', 1.1, 'DisplayName', '$O(m^{1.98})$');
+y_anchor = 0.25 * is_n(1) * (128 / is_m(1))^exp_nnz;
+loglog(ax1, mr2, y_anchor * (mr2 / 128).^exp_nnz, '--', 'Color', [0.55, 0.55, 0.55], 'LineWidth', 1.1, ...
+    'DisplayName', sprintf('$O(m^{%.2f})$', exp_nnz));
 xlabel(ax1, 'Hilbert space dimension $m$', 'Interpreter', 'latex');
 ylabel(ax1, 'Sparse LU nonzeros $\mathrm{nnz}(L) + \mathrm{nnz}(U)$', 'Interpreter', 'latex');
 title(ax1, '(a) Sparse LU fill-in scaling', 'Interpreter', 'latex');
@@ -167,7 +177,7 @@ t_mid = cellfun(@(r) r.t_online_lree_mid, sc);
 t_lrm = cellfun(@(r) r.t_online_lrem, sc);
 
 loglog(ax2, m_ch, t_on,  '-o',  'Color', col_adi,  'MarkerFaceColor', col_adi, 'LineWidth', 1.7, 'MarkerSize', 4.8, 'DisplayName', 'LR-ADI-FREE (online)'); hold(ax2, 'on');
-loglog(ax2, m_ch, t_off, '--s', 'Color', col_sky,  'LineWidth', 1.5, 'MarkerSize', 5.2, 'DisplayName', 'LR-ADI-FREE (offline LU)');
+loglog(ax2, m_ch, t_off, '--s', 'Color', col_sky,  'LineWidth', 1.5, 'MarkerSize', 5.2, 'DisplayName', 'LR-ADI-FREE (offline)');
 loglog(ax2, m_ch, t_mid, '-.d', 'Color', col_mid,  'LineWidth', 1.4, 'MarkerSize', 4.8, 'DisplayName', 'LREE-Mid (online)');
 loglog(ax2, m_ch, t_lrm, '-x',  'Color', col_lrem, 'LineWidth', 1.4, 'MarkerSize', 5.8, 'DisplayName', 'LREM (online)');
 m_r = [512, 4096];

@@ -9,10 +9,10 @@
   "C12": 37.04,
   "lu_fillin": 1.4980237154150198,
   "lu_nnz": 758,
-  "t_offline": 0.0076271,
+  "t_offline": 0.0075704,
   "ref_type": "exact_expmv",
   "adi_summary": {
-    "time_online": 0.861512,
+    "time_online": 0.7806981,
     "mean_adi_iters": 15.06,
     "max_rank": 12,
     "max_rW": 14,
@@ -28,38 +28,38 @@
     "FREE": {
       "err1": 0.18975637398647549,
       "max_tr_drift": 3.5749281237539684E-14,
-      "time_online": 0.2571425,
-      "time_offline": 0.0108623
+      "time_online": 0.2039501,
+      "time_offline": 0.010502
     },
     "LREE": {
       "err1": 0.072284316491186523,
       "max_tr_drift": 0.040991875064533057,
       "max_rank": 10,
-      "time_online": 0.1649181
+      "time_online": 0.1385698
     },
     "LREE_Trap": {
       "err1": 0.22269165006868105,
       "max_tr_drift": 0.0032217729541348383,
       "max_rank": 13,
-      "time_online": 0.3245896
+      "time_online": 0.2692564
     },
     "LREE_Mid": {
       "err1": 0.17459517228679328,
       "max_tr_drift": 0.0016535623917308673,
       "max_rank": 12,
-      "time_online": 0.2173761
+      "time_online": 0.1895602
     },
     "LREE_GL2": {
       "err1": 0.18932538771061297,
       "max_tr_drift": 9.9851490897195916E-5,
       "max_rank": 12,
-      "time_online": 0.4128771
+      "time_online": 0.3076308
     },
     "LREM": {
       "err1": 0.014456083341493861,
       "max_tr_drift": 0.0054934726376729692,
       "max_rank": 10,
-      "time_online": 0.5247742
+      "time_online": 0.3425578
     }
   },
   "adi_history": {
@@ -848,38 +848,38 @@
     {
       "m": 128,
       "A_nnz": 506,
-      "lu_nnz": 760,
-      "fillin": 1.5019762845849802
+      "lu_nnz": 758,
+      "fillin": 1.4980237154150198
     },
     {
       "m": 256,
       "A_nnz": 1018,
-      "lu_nnz": 1528,
-      "fillin": 1.50098231827112
+      "lu_nnz": 1526,
+      "fillin": 1.49901768172888
     },
     {
       "m": 512,
       "A_nnz": 2042,
-      "lu_nnz": 3064,
-      "fillin": 1.5004897159647403
+      "lu_nnz": 3062,
+      "fillin": 1.4995102840352597
     },
     {
       "m": 1024,
       "A_nnz": 4090,
-      "lu_nnz": 6136,
-      "fillin": 1.5002444987775061
+      "lu_nnz": 6134,
+      "fillin": 1.4997555012224939
     },
     {
       "m": 2048,
       "A_nnz": 8186,
-      "lu_nnz": 12280,
-      "fillin": 1.5001221597849987
+      "lu_nnz": 12278,
+      "fillin": 1.4998778402150013
     },
     {
       "m": 4096,
       "A_nnz": 16378,
-      "lu_nnz": 24568,
-      "fillin": 1.5000610575161804
+      "lu_nnz": 24566,
+      "fillin": 1.4999389424838196
     }
   ]
 }
