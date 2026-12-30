@@ -120,11 +120,12 @@ for n = 1:N
             xi_diag = zeros(0, 1);
         end
 
-        if opt.precompress_W && size(Y, 2) > 0
-            [Y_tilde, xi_tilde, ~] = precompress_hermitian(Y, xi_diag, eps_W_loc);
+        if opt.precompress_W && (eps_W_loc > 0.0) && size(Y, 2) > 0
+            [Y_tilde, xi_tilde, theta_disc] = precompress_hermitian(Y, xi_diag, eps_W_loc);
         else
             Y_tilde = Y;
             xi_tilde = xi_diag;
+            theta_disc = 0.0;
         end
 
         r_w = size(Y_tilde, 2);
@@ -158,27 +159,34 @@ for n = 1:N
         q_plus = sum(evals > 0.0);
         E_minus = sum(abs(evals(evals < 0.0)));
 
-        if (q_plus >= 1 && E_minus <= eps_cmp)
+        if (q_plus >= 1 && E_minus <= eps_cmp) || (beta0 == 0.0)
             break;
         end
 
-        if opt.adaptive_refine && ref_guard < 30
+        if opt.adaptive_refine && ref_guard < max(30, opt.j_max + 20)
             if ref_guard > 0 && k_cur == k_prev && eps_W_loc == eps_W_prev
                 break;
             end
             can_adi = (k_cur < opt.j_max) && (beta > 0.0);
-            can_pre = opt.precompress_W && isempty(opt.eps_W_override) && (eps_W_loc > 1e-16) && (r_w < rbar);
-            if can_adi || can_pre
+            norm_W_1 = sum(abs(xi_tilde)) + theta_disc;
+            can_pre = opt.precompress_W && isempty(opt.eps_W_override) && (theta_disc > 10.0 * eps * norm_W_1) && (eps_W_loc > 0.0);
+            if can_adi
                 k_prev = k_cur;
                 eps_W_prev = eps_W_loc;
                 ref_guard = ref_guard + 1;
                 n_refinements = n_refinements + 1;
-                if can_adi
-                    eta_loc = 0.1 * min(eta_loc, rel_res);
-                end
-                if opt.precompress_W && isempty(opt.eps_W_override)
+                eta_loc = 0.1 * min(eta_loc, rel_res);
+                if opt.precompress_W && isempty(opt.eps_W_override) && (eps_W_loc > 0.0)
                     eps_W_loc = 0.1 * eps_W_loc;
                 end
+                continue;
+            elseif can_pre
+                % ADI budget exhausted: disable pre-compression in a single pass
+                k_prev = k_cur;
+                eps_W_prev = eps_W_loc;
+                ref_guard = ref_guard + 1;
+                n_refinements = n_refinements + 1;
+                eps_W_loc = 0.0;
                 continue;
             end
         end

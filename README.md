@@ -13,7 +13,6 @@ MATLAB implementation of the **LR-ADI-FREE** low-rank $\mathrm{LDL}^\dagger$--AD
 ## Repository Layout
 
 ```text
-├── .gitignore
 ├── LICENSE
 ├── README.md
 ├── setup_paths.m                    # Adds scripts/ and src/{solvers,models,utils}/ to MATLAB path
@@ -28,8 +27,10 @@ MATLAB implementation of the **LR-ADI-FREE** low-rank $\mathrm{LDL}^\dagger$--AD
 │   │   ├── precompress_hermitian.m  # Exact Schatten-1 Hermitian indefinite pre-compression
 │   │   ├── compress_psd_factor.m    # Economy QR + SVD PSD core compression with trace normalization
 │   │   ├── expmv_action.m           # Al-Mohy & Higham (2011) scaling-and-squaring action exp(tA)*B
-│   │   ├── solve_free.m             # Dense Bartels–Stewart FREE baseline
-│   │   └── solve_lree_variant.m     # LREE, LREE-Trap, LREE-Mid, and LREE-GL2 baselines
+│   │   ├── compute_free_schur_cache.m # One-time offline Schur factorization for time-independent FREE
+│   │   ├── solve_free.m             # Dense cached-Schur Bartels–Stewart FREE baseline
+│   │   ├── solve_lree_variant.m     # LREE, LREE-Trap, LREE-Mid, and LREE-GL2 baselines
+│   │   └── solve_lrem.m             # Second-order low-rank exponential midpoint (LREM) baseline
 │   ├── models/
 │   │   ├── build_thermal_cavity.m   # Driven-dissipative thermal bosonic cavity
 │   │   ├── build_1d_dissipative_chain.m  # 1D dissipative tight-binding open quantum chain
@@ -41,7 +42,8 @@ MATLAB implementation of the **LR-ADI-FREE** low-rank $\mathrm{LDL}^\dagger$--AD
 │       ├── lr_schatten1_err.m       # Low-rank factor Schatten-1 error ||Z1*Z1' - Z2*Z2'||_1
 │       ├── estimate_c12.m           # Spectral-norm dissipation constant C_{1,2}
 │       ├── verify_liouvillian_convention.m  # Kronecker Liouvillian consistency check
-│       └── compute_exact_reference.m  # Vectorized exact matrix-exponential reference
+│       ├── compute_exact_reference.m  # Vectorized exact matrix-exponential reference
+│       └── compute_exact_trajectory.m # Exact vectorized observable trajectory reference
 └── results/
     ├── metadata.json                # Environment metadata & expmv unit-check errors
     ├── exp1_identities_ablation.json

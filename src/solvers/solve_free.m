@@ -1,35 +1,51 @@
-function out = solve_free(A, Ls, gammas, Z0, T, tau)
-%SOLVE_FREE Dense Bartels-Stewart FREE baseline (Chen et al., SISC 2026).
-t0 = tic;
-Ad = full(A);
-K = numel(Ls);
-Lds = cell(K, 1);
-for k = 1:K
-    Lds{k} = full(Ls{k});
+function out = solve_free(A, Ls, gammas, Z0, T, tau, schur_cache)
+%SOLVE_FREE Dense Bartels-Stewart FREE baseline with cached Schur factorization.
+%   Uses the one-time complex Schur decomposition A = U*T*U' (computed offline
+%   via compute_free_schur_cache when provided, or on the fly otherwise) and
+%   solves each step's triangular Lyapunov equation T*W + W*T' = C directly
+%   via the Bartels-Stewart reversal trick T*(W*J) + (W*J)*(J*T'*J) = C*J,
+%   dispatching straight to LAPACK ztrsyl without recomputing Schur forms.
+
+if nargin < 7 || isempty(schur_cache)
+    schur_cache = compute_free_schur_cache(A, Ls, gammas);
 end
-E = expm(tau * Ad);
+
+U = schur_cache.U;
+Ts = schur_cache.Ts;
+T2 = schur_cache.T2;
+Lts = schur_cache.Lts;
+K = numel(Ls);
 N = round(T / tau);
-rho = Z0 * Z0';
+
+t0 = tic;
+ET = expm(tau * Ts);
+Zt = U' * Z0;
+rhot = Zt * Zt';
 max_lyap_res = 0.0;
 max_tr_drift = 0.0;
 for n = 1:N
-    rho_tilde = E * rho * E';
-    rhs = rho_tilde - rho;
-    W = sylvester(Ad, Ad', rhs);
+    rho_tilde = ET * rhot * ET';
+    rhs = rho_tilde - rhot;
+    W_rev = sylvester(Ts, T2, rhs(:, end:-1:1));
+    Wt = W_rev(:, end:-1:1);
     if n == 1
-        res = norm(Ad * W + W * Ad' - rhs, 'fro');
+        res = norm(Ts * Wt + Wt * Ts' - rhs, 'fro');
         max_lyap_res = max(max_lyap_res, res);
     end
     rho_next = rho_tilde;
     for k = 1:K
         if gammas(k) > 0.0
-            rho_next = rho_next + gammas(k) * (Lds{k} * W * Lds{k}');
+            rho_next = rho_next + gammas(k) * (Lts{k} * Wt * Lts{k}');
         end
     end
-    rho = rho_next;
-    max_tr_drift = max(max_tr_drift, abs(trace(rho) - 1.0));
+    rhot = rho_next;
+    max_tr_drift = max(max_tr_drift, abs(trace(rhot) - 1.0));
 end
+rho = U * rhot * U';
+rho = 0.5 * (rho + rho');
 elapsed = toc(t0);
-out = struct('rho', rho, 'time_online', elapsed, 'time_offline', 0.0, ...
+
+out = struct('rho', rho, 'time_online', elapsed, ...
+             'time_offline', schur_cache.offline_time, ...
              'max_tr_drift', max_tr_drift, 'max_lyap_res', max_lyap_res);
 end

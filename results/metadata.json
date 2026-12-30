@@ -1,8 +1,8 @@
 {
-  "matlab_version": "26.2.0.3386108 (R2026b)",
+  "matlab_version": "26.2.0.3491903 (R2026b) Update 4",
   "os": "PCWIN64",
   "num_threads": 16,
-  "timestamp": "2026-12-26 21:55:08",
+  "timestamp": "2026-12-30 17:00:06",
   "timing_protocol": "1 warmup + median of 5 (3 for >2s runs)",
   "expmv_cavity_rel_err": 2.045740769494041E-15,
   "expmv_ising_rel_err": 2.4008882394338414E-15
