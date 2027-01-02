@@ -15,6 +15,10 @@ end
 t0 = tic;
 if exact_eig
     eigs_all = eig(full(A));
+    if any(real(eigs_all) >= -1e-12)
+        error('compute_adi_shifts_and_lus:NotHurwitz', ...
+              'Generator A is not strictly Hurwitz (max Re(lambda) = %.3e).', max(real(eigs_all)));
+    end
 else
     e_a = arnoldi_ritz(@(v) A * v, m, min(30, m - 1), 42);
     eigs_all = e_a;
